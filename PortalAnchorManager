@@ -1,53 +1,101 @@
 using UnityEngine;
-using System.Threading.Tasks;
-// Asegúrate de tener el Meta XR Core SDK instalado en tu proyecto
+using System.Collections.Generic;
 
 public class PortalAnchorManager : MonoBehaviour
 {
+    [Header("Arrastra aquí el GameObject de tu Portal")]
+    public OVRSpatialAnchor portalAnchor;
+
+    private const string AnchorKey = "PortalAnchorUUID";
+
     private void OnEnable()
     {
-        // Nos suscribimos al evento nativo de Meta que detecta cuando se quitan el visor
-        OVRManager.HMDUnmounted += HandleHMDUnmounted;
-        
-        // Opcional: También puedes detectar cuando se lo vuelven a poner
-        OVRManager.HMDMounted += HandleHMDMounted;
+        // ELIMINAMOS el guardado automático. Ahora los visitantes SOLO cargan la posición.
+        OVRManager.HMDMounted += CargarPosicionDelPortal;
     }
 
     private void OnDisable()
     {
-        // Es crucial desuscribirse cuando el objeto se destruye para evitar fugas de memoria
-        OVRManager.HMDUnmounted -= HandleHMDUnmounted;
-        OVRManager.HMDMounted -= HandleHMDMounted;
+        OVRManager.HMDMounted -= CargarPosicionDelPortal;
     }
 
-    // Esta función se ejecuta AUTOMÁTICAMENTE cuando el visor se suspende/quita
-    private void HandleHMDUnmounted()
+    void Update()
     {
-        Debug.Log("Visor retirado. Iniciando el guardado del anclaje del portal...");
-        GuardarPosicionDelPortal();
-    }
-
-    // Esta función se ejecuta cuando el visitante se vuelve a poner el visor
-    private void HandleHMDMounted()
-    {
-        Debug.Log("Visor colocado. Aquí puedes cargar la posición guardada si es necesario...");
-    }
-
-    private async void GuardarPosicionDelPortal()
-    {
-        // Aquí es donde implementarás la lógica de OVRAnchor para guardar.
-        // Ejemplo conceptual (dependerá de tu configuración exacta de OVRAnchor):
-        
-        /*
-        if (miAnclaje.Handle != OVRAnchor.Null)
+        // MODO CONFIGURACIÓN: Presiona el Botón A del control derecho para fijar el portal maestro
+        if (OVRInput.GetDown(OVRInput.Button.One))
         {
-            var result = await miAnclaje.SaveAsync();
-            if (result.Success)
-            {
-                Debug.Log("¡Anclaje guardado con éxito!");
-                // Aquí deberías guardar el UUID del anclaje en PlayerPrefs para cargarlo después
-            }
+            GuardarPosicionDelPortalMaestro();
         }
-        */
+    }
+
+    private async void GuardarPosicionDelPortalMaestro()
+    {
+        Debug.Log("Fijando anclaje maestro...");
+
+        if (portalAnchor == null)
+            portalAnchor = gameObject.AddComponent<OVRSpatialAnchor>();
+
+        while (!portalAnchor.Created)
+            await System.Threading.Tasks.Task.Yield();
+
+        // Guardamos el anclaje definitivo en la memoria
+        bool isSaved = await portalAnchor.SaveAnchorAsync();
+
+        if (isSaved)
+        {
+            PlayerPrefs.SetString(AnchorKey, portalAnchor.Uuid.ToString());
+            PlayerPrefs.Save();
+            Debug.Log("¡PORTAL ANCLADO DEFINITIVAMENTE! Ya puedes guardar los controles.");
+        }
+        else
+        {
+            Debug.LogError("Hubo un problema al intentar guardar el anclaje maestro.");
+        }
+    }
+
+    private async void CargarPosicionDelPortal()
+    {
+        Debug.Log("Visor colocado. Cargando posición original...");
+
+        if (portalAnchor != null)
+        {
+            Collider portalCollider = portalAnchor.GetComponent<Collider>();
+            if (portalCollider != null) portalCollider.enabled = false;
+        }
+
+        if (!PlayerPrefs.HasKey(AnchorKey))
+        {
+            ReactivarColision();
+            return;
+        }
+
+        string savedUuidString = PlayerPrefs.GetString(AnchorKey);
+        System.Guid savedUuid = new System.Guid(savedUuidString);
+
+        var uuids = new List<System.Guid> { savedUuid };
+        var unboundAnchors = new List<OVRSpatialAnchor.UnboundAnchor>();
+
+        bool isLoaded = await OVRSpatialAnchor.LoadUnboundAnchorsAsync(uuids, unboundAnchors);
+
+        if (isLoaded && unboundAnchors.Count > 0)
+        {
+            unboundAnchors[0].BindTo(portalAnchor);
+            Debug.Log("Portal reubicado en su posición perfecta.");
+            
+            Invoke(nameof(ReactivarColision), 1.5f);
+        }
+        else
+        {
+            ReactivarColision();
+        }
+    }
+
+    private void ReactivarColision()
+    {
+        if (portalAnchor != null)
+        {
+            Collider portalCollider = portalAnchor.GetComponent<Collider>();
+            if (portalCollider != null) portalCollider.enabled = true;
+        }
     }
 }
