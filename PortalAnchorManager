@@ -1,0 +1,53 @@
+using UnityEngine;
+using System.Threading.Tasks;
+// Asegúrate de tener el Meta XR Core SDK instalado en tu proyecto
+
+public class PortalAnchorManager : MonoBehaviour
+{
+    private void OnEnable()
+    {
+        // Nos suscribimos al evento nativo de Meta que detecta cuando se quitan el visor
+        OVRManager.HMDUnmounted += HandleHMDUnmounted;
+        
+        // Opcional: También puedes detectar cuando se lo vuelven a poner
+        OVRManager.HMDMounted += HandleHMDMounted;
+    }
+
+    private void OnDisable()
+    {
+        // Es crucial desuscribirse cuando el objeto se destruye para evitar fugas de memoria
+        OVRManager.HMDUnmounted -= HandleHMDUnmounted;
+        OVRManager.HMDMounted -= HandleHMDMounted;
+    }
+
+    // Esta función se ejecuta AUTOMÁTICAMENTE cuando el visor se suspende/quita
+    private void HandleHMDUnmounted()
+    {
+        Debug.Log("Visor retirado. Iniciando el guardado del anclaje del portal...");
+        GuardarPosicionDelPortal();
+    }
+
+    // Esta función se ejecuta cuando el visitante se vuelve a poner el visor
+    private void HandleHMDMounted()
+    {
+        Debug.Log("Visor colocado. Aquí puedes cargar la posición guardada si es necesario...");
+    }
+
+    private async void GuardarPosicionDelPortal()
+    {
+        // Aquí es donde implementarás la lógica de OVRAnchor para guardar.
+        // Ejemplo conceptual (dependerá de tu configuración exacta de OVRAnchor):
+        
+        /*
+        if (miAnclaje.Handle != OVRAnchor.Null)
+        {
+            var result = await miAnclaje.SaveAsync();
+            if (result.Success)
+            {
+                Debug.Log("¡Anclaje guardado con éxito!");
+                // Aquí deberías guardar el UUID del anclaje en PlayerPrefs para cargarlo después
+            }
+        }
+        */
+    }
+}
