@@ -1,0 +1,119 @@
+using UnityEngine;
+
+public class PortalPositionTrigger : MonoBehaviour
+{
+    [Header("Refs")]
+    public GameObject mundoVirtual;
+    public OVRPassthroughLayer passthrough;
+    public Transform centerEyeAnchor;
+    public Camera xrCamera;
+
+    [Header("Skybox")]
+    public Material skyboxVirtual;
+    public Material skyboxPassthrough;
+
+    [Header("Estabilidad")]
+    [Tooltip("Segundos de bloqueo tras cruzar para evitar parpadeos y cortes de audio")]
+    public float cooldownCruzar = 1.5f;
+    private float tiempoPermitidoParaCruzar = 0f;
+
+    private bool mundoActivo = false;
+    private bool estabaDentro = false;
+    private Collider portalCollider;
+
+    void Awake()
+    {
+        portalCollider = GetComponent<Collider>();
+        if (xrCamera == null)
+        {
+            if (centerEyeAnchor != null) xrCamera = centerEyeAnchor.GetComponent<Camera>();
+            if (xrCamera == null) xrCamera = Camera.main;
+        }
+    }
+
+    private void OnEnable()
+    {
+        OVRManager.HMDUnmounted += ReiniciarExperienciaParaSiguienteUsuario;
+    }
+
+    private void OnDisable()
+    {
+        OVRManager.HMDUnmounted -= ReiniciarExperienciaParaSiguienteUsuario;
+    }
+
+    private void ReiniciarExperienciaParaSiguienteUsuario()
+    {
+        Debug.Log("Visor en pedestal. Reiniciando...");
+        mundoActivo = false;
+        estabaDentro = false;
+        
+        // CRÍTICO: Bloqueamos la puerta 2.5 segundos al despertar para que la persona 
+        // pueda ponerse el visor sin disparar el mundo virtual accidentalmente.
+        tiempoPermitidoParaCruzar = Time.time + 2.5f;
+
+        if (mundoVirtual) mundoVirtual.SetActive(false);
+        if (passthrough) passthrough.enabled = true;
+
+        if (skyboxPassthrough) RenderSettings.skybox = skyboxPassthrough;
+        else RenderSettings.skybox = null;
+
+        SetCameraForVirtual(false);
+        DynamicGI.UpdateEnvironment();
+    }
+
+    void Update()
+    {
+        if (centerEyeAnchor == null || portalCollider == null || !portalCollider.enabled)
+        {
+            estabaDentro = false;
+            return;
+        }
+
+        bool dentro = portalCollider.bounds.Contains(centerEyeAnchor.position);
+
+        // Si estamos en tiempo de bloqueo (cooldown), actualizamos el estado pero abortamos la transición
+        if (Time.time < tiempoPermitidoParaCruzar)
+        {
+            estabaDentro = dentro; 
+            return;
+        }
+
+        if (dentro && !estabaDentro)
+        {
+            if (!mundoActivo)
+            {
+                // ENTRAR
+                if (mundoVirtual) mundoVirtual.SetActive(true);
+                if (passthrough) passthrough.enabled = false;
+                if (skyboxVirtual) RenderSettings.skybox = skyboxVirtual;
+                
+                SetCameraForVirtual(true);
+                DynamicGI.UpdateEnvironment();
+                mundoActivo = true;
+            }
+            else
+            {
+                // SALIR
+                if (mundoVirtual) mundoVirtual.SetActive(false);
+                if (passthrough) passthrough.enabled = true;
+                if (skyboxPassthrough) RenderSettings.skybox = skyboxPassthrough;
+                else RenderSettings.skybox = null;
+                
+                SetCameraForVirtual(false);
+                DynamicGI.UpdateEnvironment();
+                mundoActivo = false;
+            }
+            
+            // Aplicamos el candado de tiempo para evitar el bucle intermedio
+            tiempoPermitidoParaCruzar = Time.time + cooldownCruzar;
+        }
+
+        estabaDentro = dentro;
+    }
+
+    private void SetCameraForVirtual(bool inVirtual)
+    {
+        if (xrCamera == null) return;
+        xrCamera.clearFlags = inVirtual ? CameraClearFlags.Skybox : CameraClearFlags.Depth;
+    }
+}
